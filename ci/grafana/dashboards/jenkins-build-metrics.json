@@ -1,0 +1,259 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 0,
+  "schemaVersion": 39,
+  "tags": ["jenkins", "ci"],
+  "time": { "from": "now-24h", "to": "now" },
+  "timezone": "",
+  "title": "Jenkins Build Metrics",
+  "uid": "jenkins-build-metrics",
+  "version": 3,
+  "templating": {
+    "list": [
+      {
+        "name": "project",
+        "label": "Job",
+        "type": "query",
+        "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+        "query": "SHOW TAG VALUES FROM \"jenkins_data\" WITH KEY = \"project_name\"",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "$project",
+      "type": "stat",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Last build result for each job (jenkins_data.build_result_ordinal: 0 = SUCCESS).",
+      "repeat": "project",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "SUCCESS", "color": "green", "index": 0 } } },
+            { "type": "range", "options": { "from": 1, "to": 99, "result": { "text": "FAILED", "color": "red", "index": 1 } } }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"build_result_ordinal\") FROM \"jenkins_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Build duration per job (ms)",
+      "type": "timeseries",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Wall-clock duration over time, one line per job (jenkins_data.build_time GROUP BY project_name).",
+      "gridPos": { "h": 10, "w": 16, "x": 0, "y": 5 },
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "pointSize": 7, "showPoints": "always", "lineWidth": 2 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_project_name",
+          "query": "SELECT \"build_time\" FROM \"jenkins_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter GROUP BY \"project_name\""
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Builds per job (count in range)",
+      "type": "stat",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "How many builds each job ran in the selected time range.",
+      "gridPos": { "h": 10, "w": 8, "x": 16, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "none", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_project_name",
+          "query": "SELECT count(\"build_time\") FROM \"jenkins_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter GROUP BY \"project_name\""
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Recent builds (all jobs)",
+      "type": "table",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Latest builds across jobs: job, build number, duration, result (0 = SUCCESS).",
+      "gridPos": { "h": 11, "w": 24, "x": 0, "y": 15 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "build_result_ordinal" },
+            "properties": [
+              { "id": "mappings", "value": [
+                { "type": "value", "options": { "0": { "text": "SUCCESS", "color": "green", "index": 0 } } },
+                { "type": "range", "options": { "from": 1, "to": 99, "result": { "text": "FAILED", "color": "red", "index": 1 } } }
+              ] },
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "build_time" },
+            "properties": [ { "id": "unit", "value": "ms" } ]
+          }
+        ]
+      },
+      "options": { "showHeader": true, "sortBy": [ { "displayName": "Time", "desc": true } ] },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT \"project_name\", \"build_number\", \"build_time\", \"build_result_ordinal\" FROM \"jenkins_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter ORDER BY time DESC LIMIT 50"
+        }
+      ]
+    },
+
+    {
+      "id": 5,
+      "type": "row",
+      "title": "JUnit test results",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "panels": []
+    },
+    {
+      "id": 6,
+      "title": "JUnit — passed vs failed (per build)",
+      "type": "timeseries",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Per-build test counts from jenkins_data: passed = tests_total - tests_failed - tests_skipped.",
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 27 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 70, "pointSize": 6, "showPoints": "auto", "lineWidth": 1 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "passed" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] },
+          { "matcher": { "id": "byName", "options": "failed" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"tests_total\" - \"tests_failed\" - \"tests_skipped\" AS \"passed\", \"tests_failed\" AS \"failed\" FROM \"jenkins_data\" WHERE \"tests_total\" > 0 AND (\"project_name\" =~ /^($project)$/) AND $timeFilter"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "JUnit — latest result per job",
+      "type": "table",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Most recent test run per job: how many tests passed vs failed.",
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 27 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "failed" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } },
+              { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }
+            ]
+          }
+        ]
+      },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT last(\"tests_total\") - last(\"tests_failed\") - last(\"tests_skipped\") AS \"passed\", last(\"tests_failed\") AS \"failed\" FROM \"jenkins_data\" WHERE \"tests_total\" > 0 AND (\"project_name\" =~ /^($project)$/) AND $timeFilter GROUP BY \"project_name\""
+        }
+      ]
+    },
+
+    {
+      "id": 8,
+      "type": "row",
+      "title": "JMeter load test",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 36 },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "title": "JMeter — response time (ms)",
+      "type": "timeseries",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Per-run response time from performance_data (GET /api/v1/courses load test).",
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 37 },
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "pointSize": 6, "showPoints": "always", "lineWidth": 2 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT \"average\",\"median\",\"90Percentile\",\"max\" FROM \"performance_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "JMeter — samples & errors (latest per job)",
+      "type": "stat",
+      "datasource": { "type": "influxdb", "uid": "influxdb_jenkins" },
+      "description": "Latest load-test run per job: total samples, error count, error %.",
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 37 },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "errors" }, "properties": [ { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, { "id": "color", "value": { "mode": "thresholds" } } ] },
+          { "matcher": { "id": "byName", "options": "error_pct" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 0.01 } ] } }, { "id": "color", "value": { "mode": "thresholds" } } ] }
+        ]
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_project_name",
+          "query": "SELECT last(\"size\") AS \"samples\", last(\"error_count\") AS \"errors\", last(\"error_percent\") AS \"error_pct\" FROM \"performance_data\" WHERE (\"project_name\" =~ /^($project)$/) AND $timeFilter GROUP BY \"project_name\""
+        }
+      ]
+    }
+  ]
+}

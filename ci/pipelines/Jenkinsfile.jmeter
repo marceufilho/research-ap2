@@ -1,0 +1,44 @@
+// ============================================================================
+// Jenkinsfile.jmeter — run ONLY the JMeter smoke load test.
+// ----------------------------------------------------------------------------
+// Hits the public GET /api/v1/courses endpoint with a small thread group and
+// publishes the results via the Performance plugin. Assumes the backend is up.
+// ============================================================================
+pipeline {
+  agent any
+
+  options {
+    timeout(time: 20, unit: 'MINUTES')
+  }
+
+  environment {
+    BACKEND        = 'http://backend:8080'
+    ADMIN_EMAIL    = 'admin@ibmec.br'
+    ADMIN_PASSWORD = 'admin123'
+  }
+
+  stages {
+    // Reuse the shared script purely for its "wait until the backend answers"
+    // behavior (the seed part is a harmless no-op once courses exist).
+    stage('Wait for backend') {
+      steps {
+        sh 'bash ci/scripts/seed-course.sh'
+      }
+    }
+
+    stage('JMeter — load test') {
+      steps {
+        sh 'jmeter -n -t ci/jmeter/courses_smoke.jmx -l ci/jmeter/result.jtl -Jhost=backend -Jport=8080'
+      }
+      post {
+        always { perfReport sourceDataFiles: 'ci/jmeter/result.jtl' }
+      }
+    }
+  }
+
+  post {
+    always {
+      influxDbPublisher selectedTarget: 'jenkins'
+    }
+  }
+}

@@ -1,0 +1,48 @@
+// ============================================================================
+// Jenkinsfile.selenium — run ONLY the Selenium UI-registration test.
+// ----------------------------------------------------------------------------
+// Drives the real frontend (http://frontend) through Chrome in the "selenium"
+// container. Seeds a course first (shared script) so the "Cursos" dropdown is
+// populated. Assumes the backend/frontend/selenium containers are up.
+// ============================================================================
+pipeline {
+  agent any
+
+  options {
+    timeout(time: 20, unit: 'MINUTES')
+  }
+
+  environment {
+    BACKEND        = 'http://backend:8080'
+    FRONTEND       = 'http://frontend'
+    SELENIUM       = 'http://selenium:4444'
+    ADMIN_EMAIL    = 'admin@ibmec.br'
+    ADMIN_PASSWORD = 'admin123'
+  }
+
+  stages {
+    // Make sure the app is up and at least one course exists (idempotent).
+    stage('Seed course') {
+      steps {
+        sh 'bash ci/scripts/seed-course.sh'
+      }
+    }
+
+    stage('Selenium — register professor (UI)') {
+      steps {
+        dir('ci/selenium') {
+          sh 'mvn -B test -DremoteUrl="$SELENIUM" -DbaseUrl="$FRONTEND"'
+        }
+      }
+      post {
+        always { junit 'ci/selenium/target/surefire-reports/*.xml' }
+      }
+    }
+  }
+
+  post {
+    always {
+      influxDbPublisher selectedTarget: 'jenkins'
+    }
+  }
+}

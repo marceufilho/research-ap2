@@ -1,0 +1,15 @@
+# Grafana datasource provisioning — auto-creates the InfluxDB connection on boot.
+# (InfluxDB 1.8 uses InfluxQL, so we set the classic `database` field.)
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB-Jenkins
+    uid: influxdb_jenkins        # referenced by the dashboard panels
+    type: influxdb
+    access: proxy                # Grafana server queries InfluxDB (not the browser)
+    url: http://influxdb:8086
+    database: jenkins            # the DB auto-created by INFLUXDB_DB=jenkins
+    isDefault: true
+    editable: true
+    jsonData:
+      dbName: jenkins            # belt-and-suspenders for InfluxQL

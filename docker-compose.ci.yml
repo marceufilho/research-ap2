@@ -1,0 +1,99 @@
+# One-command CI/CD demo: docker compose -f docker-compose.ci.yml up --build
+name: irs-ci
+
+networks:
+  ci-net:
+    driver: bridge
+
+volumes:
+  ci-backend-data: {}
+  jenkins_home: {}
+  influxdb-data: {}
+  grafana-data: {}
+
+services:
+  # backend: Spring Boot app under test (existing root Dockerfile)
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: irs-ci-backend
+    container_name: irs-ci-backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/app/data/researchstars;AUTO_SERVER=TRUE
+    volumes:
+      - ci-backend-data:/app/data
+    ports:
+      - "8090:8080"   # 8090 avoids the dev/prod stack on 8080
+    networks: [ci-net]
+
+  # frontend: React app via nginx (existing frontend Dockerfile), proxies /api -> backend:8080
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: irs-ci-frontend
+    container_name: irs-ci-frontend
+    depends_on:
+      - backend
+    ports:
+      - "5180:80"   # 5180 avoids the dev/prod stack on 5173
+    networks: [ci-net]
+
+  # jenkins: orchestrates the pipeline, provisioned via JCasC
+  jenkins:
+    build:
+      context: ./ci/jenkins
+      dockerfile: Dockerfile
+    image: irs-ci-jenkins
+    container_name: irs-ci-jenkins
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "8081:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - ./:/repo:ro   # repo source for File System SCM
+    networks: [ci-net]
+
+  # selenium: standalone Chrome driven via RemoteWebDriver
+  selenium:
+    image: selenium/standalone-chrome:4.27.0
+    container_name: irs-ci-selenium
+    shm_size: 2g   # keep Chrome stable
+    ports:
+      - "4444:4444"
+      - "7900:7900"   # noVNC live view (pwd: secret)
+    networks: [ci-net]
+
+  # influxdb: stores Jenkins build metrics (DB auto-created)
+  influxdb:
+    image: influxdb:1.8
+    container_name: irs-ci-influxdb
+    environment:
+      INFLUXDB_DB: jenkins
+    volumes:
+      - influxdb-data:/var/lib/influxdb
+    ports:
+      - "8086:8086"
+    networks: [ci-net]
+
+  # grafana: dashboard + datasource provisioned from files
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: irs-ci-grafana
+    depends_on:
+      - influxdb
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./ci/grafana/provisioning:/etc/grafana/provisioning
+      - ./ci/grafana/dashboards:/var/lib/grafana/dashboards
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    networks: [ci-net]

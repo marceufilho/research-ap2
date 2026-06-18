@@ -1,0 +1,14 @@
+# Jenkins plugins installed into the image (versions are resolved automatically
+# by jenkins-plugin-cli to be compatible with this LTS release).
+#
+# Only the plugin IDs are listed — no pinned versions — which is the simplest
+# way to keep the set mutually compatible. See ci/README.md for the trade-off.
+
+configuration-as-code   # provision Jenkins from casc.yaml (no manual setup)
+job-dsl                 # lets casc.yaml create the pipeline job programmatically
+workflow-aggregator     # the "Pipeline" suite (declarative Jenkinsfile support)
+git                     # SCM core (pulled in by pipeline; handy generally)
+filesystem_scm          # "File System SCM" — run the Jenkinsfile from /repo, no Git needed
+junit                   # publish JUnit test results (backend + Selenium)
+performance             # perfReport — publish the JMeter .jtl results
+influxdb                # influxDbPublisher — push build metrics to InfluxDB

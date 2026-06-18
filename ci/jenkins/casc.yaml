@@ -1,0 +1,109 @@
+# ============================================================================
+# casc.yaml — Jenkins "Configuration as Code".
+# ----------------------------------------------------------------------------
+# On boot, Jenkins reads this file (CASC_JENKINS_CONFIG) and configures itself:
+#   1. A single admin user (admin/admin) so the UI isn't wide open.
+#   2. The global InfluxDB target the pipeline pushes metrics to.
+#   3. The pipeline job itself, wired to run the repo's Jenkinsfile via a
+#      "File System SCM" that copies the read-only /repo bind mount into the
+#      build workspace (no Git, no push needed).
+# Result: a fresh boot yields a ready-to-run, pre-wired Jenkins.
+# ============================================================================
+
+jenkins:
+  systemMessage: "IBMEC Research Stars — CI/CD demo (provisioned by JCasC)"
+  numExecutors: 2
+  # Simple built-in user database with one admin. Change the password for any
+  # non-demo use.
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "admin"
+  # Logged-in users can do anything; anonymous users get nothing.
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+# --- Credentials -----------------------------------------------------------
+# InfluxDB 1.8 runs with auth disabled, but the InfluxDB Jenkins plugin (6.x)
+# REQUIRES a credentialsId on every target (it NPEs otherwise). So we define a
+# dummy username/password credential; InfluxDB ignores it because auth is off.
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "influxdb-creds"
+              username: "jenkins"
+              password: "jenkins"
+              description: "Dummy creds — InfluxDB 1.8 has auth disabled"
+
+# --- Global InfluxDB target used by `influxDbPublisher(selectedTarget:'jenkins')`
+# The pipeline references this target by its DESCRIPTION ("jenkins").
+unclassified:
+  influxDbGlobalConfig:
+    targets:
+      - description: "jenkins"
+        url: "http://influxdb:8086"
+        database: "jenkins"
+        credentialsId: "influxdb-creds"
+
+# --- The pipeline jobs, created by Job DSL (provided by the job-dsl plugin).
+# We use a `configure` block to attach a File System SCM, because filesystem_scm
+# has no first-class Job DSL method. The result is identical to choosing
+# "Pipeline script from SCM" -> "File System SCM" in the UI.
+#
+# A single reusable closure `fsScmPipeline(name, scriptPath, description)` builds
+# each job the same way (copy /repo, run the given declarative pipeline), so we
+# get the full "everything" pipeline PLUS three single-purpose jobs from one
+# definition. All four read their pipeline from the repo, so editing a pipeline
+# file needs no image rebuild.
+jobs:
+  - script: |
+      def fsScmPipeline = { String name, String script, String desc ->
+        pipelineJob(name) {
+          description(desc)
+          configure { flow ->
+            // Replace the flow definition with "Pipeline script from SCM (File System SCM)".
+            flow / 'definition'(class: 'org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition', plugin: 'workflow-cps') {
+              scm(class: 'hudson.plugins.filesystem_scm.FSSCM', plugin: 'filesystem_scm') {
+                // The repo is bind-mounted read-only at /repo (see docker-compose.ci.yml).
+                path('/repo')
+                // Start each build from a clean copy.
+                clearWorkspace('true')
+                copyHidden('false')
+                // Exclude heavy / irrelevant directories from the copy.
+                // NOTE: the FilterSettings field is "selectors" (not "filters") —
+                // using the wrong name leaves it null and FSSCM throws an NPE.
+                filterSettings {
+                  includeFilter('false')   // false => these wildcards are EXCLUDES
+                  selectors {
+                    'hudson.plugins.filesystem_scm.WildcardSCMFilter' {
+                      wildcard('target/**, **/node_modules/**, data/**, .git/**')
+                    }
+                  }
+                }
+              }
+              // Run the declarative pipeline from the given path in the repo.
+              scriptPath(script)
+              // Full checkout (copy everything) so src/ and ci/ are present, not just the script.
+              lightweight('false')
+            }
+          }
+        }
+      }
+
+      // The full "everything" pipeline (unchanged behavior).
+      fsScmPipeline('research-stars-ci', 'Jenkinsfile',
+        'Full demo: JUnit -> seed course -> Selenium -> JMeter -> InfluxDB/Grafana.')
+
+      // Three single-purpose jobs, each runnable on its own.
+      fsScmPipeline('junit-backend-tests', 'ci/pipelines/Jenkinsfile.junit',
+        'Run ONLY the backend JUnit tests.')
+      fsScmPipeline('selenium-ui-test', 'ci/pipelines/Jenkinsfile.selenium',
+        'Run ONLY the Selenium UI registration test.')
+      fsScmPipeline('jmeter-load-test', 'ci/pipelines/Jenkinsfile.jmeter',
+        'Run ONLY the JMeter smoke load test.')

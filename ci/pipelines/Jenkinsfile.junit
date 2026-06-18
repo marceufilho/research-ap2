@@ -1,0 +1,33 @@
+// ============================================================================
+// Jenkinsfile.junit — run ONLY the backend JUnit tests.
+// ----------------------------------------------------------------------------
+// One of three single-purpose jobs (junit / selenium / jmeter) that mirror the
+// stages of the full `research-stars-ci` pipeline, so each can be run alone.
+// Jenkins reads this via File System SCM (a copy of /repo). Needs no app running.
+// ============================================================================
+pipeline {
+  agent any
+
+  options {
+    timeout(time: 20, unit: 'MINUTES')
+  }
+
+  stages {
+    stage('Unit tests') {
+      steps {
+        sh 'mvn -B test'
+      }
+      post {
+        always { junit 'target/surefire-reports/*.xml' }
+      }
+    }
+  }
+
+  post {
+    // Push build + test metrics to InfluxDB so this job also shows in Grafana
+    // (distinguished by its project_name tag = the job name).
+    always {
+      influxDbPublisher selectedTarget: 'jenkins'
+    }
+  }
+}
